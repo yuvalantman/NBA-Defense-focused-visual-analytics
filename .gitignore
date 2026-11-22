@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+*.pyc
+.env
+*.7z
+*.parquet
+*.json
+*.jsonl
+*.csv
+data/
+.ipynb_checkpoints/
