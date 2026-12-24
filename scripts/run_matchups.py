@@ -22,7 +22,7 @@ import numpy as np
 import pandas as pd
 
 from nba_defense.config import PROCESSED_DIR, QA_DIR
-from nba_defense.matchups import Batch, Params, forward_backward, log_emission, nearest_offender
+from nba_defense.matchups import Batch, Params, forward_backward, forward_backward_cover, log_emission, nearest_offender
 from nba_defense.possessions import HOOP_RIGHT, normalise
 from nba_defense.tracking import load_game
 
@@ -45,7 +45,7 @@ def runs(pids: np.ndarray) -> list[tuple[int, int]]:
 
 
 def work(args) -> dict:
-    gid, p, step = args
+    gid, p, step, price = args
     try:
         poss = pd.read_parquet(POSS / gid / "possessions.parquet")
         lab = pd.read_parquet(POSS / gid / "frame_labels.parquet")
@@ -70,7 +70,9 @@ def work(args) -> dict:
                 seqs.append((xy[:, off], ball[:, :2], xy[:, ~off]))
                 meta.append((r.poss_id, s, fid[idx], g.pid[idx[0]][off], g.pid[idx[0]][~off]))
         batch = Batch.from_sequences(seqs, HOOP_RIGHT)
-        post, _, _, ll = forward_backward(log_emission(batch, p), batch.mask, p.rho)
+        logE = log_emission(batch, p); post, _, _, ll = forward_backward(logE, batch.mask, p.rho)
+        if price > 0:                                                  # ll stays that of Franks' model
+            post = forward_backward_cover(logE, batch.mask, p.rho, price)
         hmm, near = post.argmax(-1), nearest_offender(batch)
         parts = []
         for i, (pid_, s, f, op, dp) in enumerate(meta):
@@ -104,6 +106,7 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--workers", type=int, default=6)
     ap.add_argument("--limit", type=int)
+    ap.add_argument("--uncovered-price", type=float, default=4.0, help="4 = our default, chosen on December; 0 = Franks' original model; see forward_backward_cover")
     a = ap.parse_args()
     p, hz = load_params()
     step = 25 // hz
@@ -112,7 +115,7 @@ def main() -> None:
     if a.limit:
         gids = gids[: a.limit]
     with ProcessPoolExecutor(a.workers) as ex:
-        rows = list(ex.map(work, [(g, p, step) for g in gids], chunksize=1))
+        rows = list(ex.map(work, [(g, p, step, a.uncovered_price) for g in gids], chunksize=1))
     log = pd.DataFrame(rows)
     log.to_csv(QA_DIR / "matchups_log.csv", index=False)
     print(log["status"].value_counts().to_dict())

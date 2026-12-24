@@ -101,6 +101,45 @@ def forward_backward(logE: np.ndarray, mask: np.ndarray, rho: float):
     return post, S, C, ll
 
 
+def forward_backward_cover(logE: np.ndarray, mask: np.ndarray, rho: float, price: float) -> np.ndarray:
+    """Matchup probabilities when the five defenders are solved together (our addition to Franks' model).
+
+    Same emissions and transitions as Franks, but every moment is multiplied by exp(-price * number of offenders
+    nobody guards). price = 0 gives Franks' model exactly; a very large price forces one defender per offender.
+    Exact forward-backward over the 5^5 = 3,125 joint assignments. The price is not learned by EM: it is chosen by
+    how well the defender who ends up closest to a shooter was already assigned to him in the 2 s before the shot.
+    logE (N, T, 5, 5) -> probabilities (N, T, 5, 5)."""
+    N, Tn = logE.shape[:2]; one = (1,) * 5; ax = range(1, 6)
+    grid = np.stack(np.meshgrid(*[np.arange(5)] * 5, indexing="ij"), -1); left = 5 - sum((grid == k).any(-1) for k in range(5))
+    phi = np.exp(-price * left).astype(np.float32); E = np.exp(logE - logE.max(-1, keepdims=True)).astype(np.float32)
+    s = np.float32((1 - rho) / 4); r = np.float32(rho - (1 - rho) / 4)
+
+    def emit(t):
+        x = E[:, t, 0]
+        for j in range(1, 5):
+            x = x[..., None] * E[:, t, j].reshape((N,) + (1,) * j + (5,))
+        return x * phi
+
+    def move(x):                                                       # every defender stays or switches on his own
+        for a in ax:
+            x = r * x + s * x.sum(a, keepdims=True)
+        return x
+
+    def norm(x):
+        return x / x.reshape(N, -1).sum(1).reshape((N,) + one)
+    alpha = np.empty((Tn, N) + (5,) * 5, np.float32); alpha[0] = norm(emit(0))
+    for t in range(1, Tn):
+        alpha[t] = np.where(mask[:, t].reshape((N,) + one), norm(move(alpha[t - 1]) * emit(t)), alpha[t - 1])
+    beta = np.ones((N,) + (5,) * 5, np.float32); w = np.zeros((N, Tn, 5, 5))
+    for t in range(Tn - 1, -1, -1):
+        if t < Tn - 1:
+            beta = np.where(mask[:, t + 1].reshape((N,) + one), norm(move(emit(t + 1) * beta)), beta)
+        q = norm(alpha[t] * beta)
+        for j in range(5):
+            w[:, t, j] = q.sum(tuple(a for a in ax if a != j + 1))
+    return w / w.sum(-1, keepdims=True)
+
+
 def m_step(batch: Batch, w: np.ndarray, S: float, C: float) -> Params:
     H = batch.H
     y = batch.D[:, :, :, None, :] - H                                  # N,T,J,1,2

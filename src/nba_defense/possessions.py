@@ -116,6 +116,25 @@ def normalise(xy: np.ndarray, ball: np.ndarray, flip: np.ndarray) -> tuple[np.nd
     return xy, ball
 
 
+AFTER_SHOT_FRAMES = 75     # 3 s, the same settling time as at the start of a possession
+
+
+def after_shot(frame_ids, releases, held=None) -> np.ndarray:
+    """True from a shot until 3 s after its release: the ball is in the air or loose, so nobody is attacking.
+
+    held: moments with a ball handler; the mask then starts right after the last touch before the release.
+    If the offense keeps the ball after a rebound, moments count again after these 3 s."""
+    f = np.asarray(frame_ids); out = np.zeros(len(f), bool)
+    for r in np.asarray(releases, float):
+        if np.isnan(r):
+            continue
+        a = np.searchsorted(f, r, side="right"); b = np.searchsorted(f, r + AFTER_SHOT_FRAMES, side="right")
+        if held is not None and a > 0:
+            i = np.flatnonzero(held[:a]); a = i[-1] + 1 if len(i) else 0
+        out[a:b] = True
+    return out
+
+
 # ----------------------------------------------------------------------------- outcomes
 TERMINAL = {1: "made_fg", 2: "missed_fg", 5: "turnover", 6: "foul", 3: "free_throw"}
 

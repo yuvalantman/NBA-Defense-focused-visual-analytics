@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Defensive Exposure &amp; Recovery</title>
+<link rel="stylesheet" href="viewer.css?v=152712">
+</head>
+<body>
+<header>
+  <h1>Defensive Exposure &amp; Recovery</h1>
+  <label>Game <select id="game"></select></label>
+  <button id="prevP" title="Previous possession (up arrow)">Previous</button>
+  <button id="nextP" title="Next possession (down arrow)">Next</button>
+  <label id="versionBox" hidden title="Who guards whom. Franks: every defender alone. With cover rule: solved together, leaving an attacker without a defender is costly.">Matchups <select id="version"><option value="data">Franks + cover rule</option><option value="data_franks">Franks, original</option></select></label>
+  <span id="status" role="status"></span>
+</header>
+
+<main>
+  <nav id="listBox" aria-label="Possessions">
+    <div class="filters">
+      <label>Show <select id="filter"><option value="all">All possessions</option><option value="bd">With a breakdown</option><option value="rec">With a recovery</option><option value="score">Offense scored</option></select></label>
+      <label>Team <select id="team"></select></label>
+      <label>Order <select id="sort"><option value="time">Game time</option><option value="peak">Highest peak</option><option value="low">Lowest RRV</option><option value="high">Highest RRV</option></select></label>
+      <span id="count"></span>
+    </div>
+    <ol id="list"></ol>
+  </nav>
+
+  <section id="courtBox">
+    <div class="courtHead"><strong id="title"></strong><span id="clock"></span></div>
+    <div id="stage">
+      <svg id="court" viewBox="46 -1 49 52" role="img" aria-label="Half court with players, ball and expected defender positions"></svg>
+      <div id="court3d" hidden></div>
+      <div id="viewBtns">
+        <div class="seg" role="group" aria-label="View"><button id="v2" aria-pressed="true">2D</button><button id="v3" aria-pressed="false">3D</button></div>
+        <div class="seg" id="cams" role="group" aria-label="Camera" hidden><button data-cam="side">Side</button><button data-cam="hoop">Behind hoop</button><button data-cam="top">Above</button><button data-cam="ball">Follow ball</button></div>
+      </div>
+      <p id="note3d" hidden>Positions, heights and the ball are real data. Body movements are drawn for illustration, and a held ball is drawn in the hands.</p>
+    </div>
+    <div class="controls">
+      <button id="back" title="Previous moment (left arrow)">&#8592;</button>
+      <button id="play" title="Play or pause (space)">Play</button>
+      <button id="fwd" title="Next moment (right arrow)">&#8594;</button>
+      <label>Speed <select id="speed"><option value="0.25">0.25×</option><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option></select></label>
+      <label><input type="checkbox" id="tEP" checked> Expected positions</label>
+      <label><input type="checkbox" id="tMatch"> Matchups</label>
+      <label><input type="checkbox" id="tThreat" checked> Threat</label>
+      <label><input type="checkbox" id="tNames"> Names</label>
+    </div>
+    <div class="legend">
+      <span><i class="k off"></i>Offense</span>
+      <span><i class="k halo"></i>Threat (area)</span>
+      <span title="No defender within 8 ft, at least 4 ft more space than if all defenders stood at their expected positions, and a shot worth at least 1 point. Never the player with the ball."><i class="k open"></i>Left open (ring = value of his shot)</span>
+      <span><i class="k ball"></i>Ball</span>
+      <span><i class="k ep"></i>Expected position</span>
+      <span class="scale">Defender exposure <em id="sLo"></em><i id="ramp"></i><em id="sHi"></em></span>
+    </div>
+  </section>
+
+  <section id="side">
+    <div class="hero">
+      <div><small>Team exposure (points)</small><strong id="eTeam"></strong></div>
+      <div id="rrvBox" title="Average exposure removed during the 2 seconds after the peak of the breakdown. Higher = more removed, and sooner."><small>RRV (points)</small><strong id="rrvNow"></strong></div>
+      <div id="state"></div>
+    </div>
+    <p class="note" id="rrvTxt"></p>
+    <div id="focus" hidden></div>
+    <h2>Defenders <small>click a player to focus on him</small></h2>
+    <table id="defT"><thead><tr><th>Player</th><th>Guarding</th><th title="Points of threat he alone adds by not standing at his expected position">Exposure</th><th title="Distance from his expected position, in normal spreads">Off spot</th></tr></thead><tbody></tbody></table>
+    <h2>Offense</h2>
+    <table id="offT"><thead><tr><th>Player</th><th title="Distance to the closest defender now, in feet">Space</th><th title="Expected points if he shoots now">Shot</th><th title="Chance that he has the ball in 1.5 s">Ball</th><th title="Shot value times ball chance, in points">Threat</th><th title="Threat if all defenders stood at their expected positions">Expected</th></tr></thead><tbody></tbody></table>
+    <p class="note" id="shared"></p>
+  </section>
+
+  <section id="timeBox">
+    <h2>Exposure and RRV over time <small>click or drag to move in time</small></h2>
+    <div class="legend" id="timeKey">
+      <span><i class="l exp"></i>Team exposure</span>
+      <span><i class="l st"></i>Start line</span>
+      <span><i class="l en"></i>End line</span>
+      <span><i class="b up"></i>Exposure above the start line</span>
+      <span><i class="b dn"></i>Removed in the 2 s after the peak: this area is the RRV</span>
+      <span><i class="k peak"></i>Peak</span>
+      <span><i class="k pass"></i>Pass</span>
+      <span id="ownKey" hidden><i class="l own"></i><em></em></span>
+    </div>
+    <svg id="timeline" role="img" aria-label="Team exposure over time with breakdowns, and RRV below it"></svg>
+  </section>
+
+  <section id="tabs">
+    <div class="tabRow" role="tablist">
+      <button role="tab" data-tab="rrv" aria-selected="true">Breakdowns and recovery</button>
+      <button role="tab" data-tab="defs" aria-selected="false">Exposure by defender</button>
+      <button role="tab" data-tab="frames" aria-selected="false">Moment by moment</button>
+      <button role="tab" data-tab="gameTab" aria-selected="false">Whole game</button>
+    </div>
+    <div id="rrv" role="tabpanel"></div>
+    <div id="defs" role="tabpanel" hidden><svg id="multiples" role="img" aria-label="Exposure over time for each defender"></svg></div>
+    <div id="frames" role="tabpanel" hidden><div class="scroll"><table id="frameT"><thead></thead><tbody></tbody></table></div></div>
+    <div id="gameTab" role="tabpanel" hidden></div>
+  </section>
+</main>
+<div id="tip" hidden></div>
+<script>window.DATA = new URLSearchParams(location.search).get('version') === 'data_franks' ? 'data_franks' : 'data';</script>
+<script src="vendor/three/three.min.js"></script>
+<script src="vendor/three/OrbitControls.js"></script>
+<script src="rrv.js?v=152712"></script>
+<script src="court3d.js?v=152712"></script>
+<script src="viewer.js?v=152712"></script>
+</body>
+</html>
